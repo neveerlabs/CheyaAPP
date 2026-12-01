@@ -105,8 +105,9 @@ Do not delete the Supabase user, since its existing chat and account data are at
    `SUPABASE_SERVICE_ROLE_KEY` is a server-only Vercel environment variable required by durable chat
    jobs, role-checked account AI actions, reminders, and the database keepalive; add it to Development, Preview, and Production environments as
    needed. `APP_ACCESS_CODE` is a server-only, exactly six-digit code required before OAuth sign-in;
-   configure the same value in each Vercel environment where sign-in is enabled. The code endpoint
-   verifies Turnstile server-side and limits repeated failures per server instance. `TURNSTILE_SECRET_KEY`
+   configure the same value in each Vercel environment where sign-in is enabled. The web code
+   endpoint verifies Turnstile server-side and limits repeated failures per server instance.
+   `TURNSTILE_SECRET_KEY`
    is the Cloudflare secret key for that same Turnstile widget; it is needed because CAPTCHA tokens
    are single-use, so the login page asks for a fresh human verification after the access code has
    been accepted and before Google sign-in. Never use a `VITE_` prefix for either server-only value.
@@ -160,15 +161,26 @@ this file private;
 
 ### User setup and data
 
-Every user must enter the operator's six-digit access code and sign in with Google or GitHub after completing
-Cloudflare Turnstile verification. The app blocks chat and Gemini configuration until the account is signed in; chat also requires at least
-one Gemini API key. Users add their own Gemini key in **Settings → Configure**. The key is stored
-with their Supabase account and sent directly from their browser to Google's Gemini API.
+On the web, every user must enter the operator's six-digit access code and sign in with Google or
+GitHub after completing Cloudflare Turnstile verification. The native Android UI currently uses
+the local PIN `221208` to open a mock chat room. Google/GitHub controls are displayed in Settings
+but are not connected to OAuth or a database yet. The PIN is compiled into the APK and can be
+extracted; it is only a convenience gate.
+The web app blocks chat and Gemini configuration until the account is signed in; chat also
+requires at least one Gemini API key. Users add their own Gemini key in **Settings → Configure**.
+The key is stored with their Supabase account and sent directly from their browser to Google's
+Gemini API.
+
+For the web app, change the shared access PIN by updating `APP_ACCESS_CODE` in Vercel **Project → Settings →
+Environment Variables** for each deployed environment, then redeploy. For local web/API
+development, set it in the root `.env.local` and restart the dev server. It is not stored in the
+Flutter source or APK. The native UI PIN is separate from the web PIN and is not authentication or
+two-factor security.
 
 Existing data configured in an older browser can be imported to the central account at sign-in.
 After a successful import, the old browser-specific Supabase connection is removed. The Settings
-help button covers only how users create and add a Gemini API key; Google sign-in, CAPTCHA, and
-database infrastructure are managed by the operator.
+help button covers only how users create and add a Gemini API key. The operator manages provider
+configuration, web CAPTCHA, and database infrastructure.
 
 ### AI account access, messages, and reminders
 
@@ -301,6 +313,11 @@ never pause a project; monitor Cron execution in Vercel and database status in S
 
 ## Notes
 
+- The separate Android client is being rebuilt with Flutter in [`mobile/`](./mobile/). Its UI uses
+  Flutter-native widgets and does not display the website in a WebView. The migration is in
+  progress; see [`mobile/README.md`](./mobile/README.md) for the current milestone and build steps.
+  Keep using the web app from this repository's root while native chat and other app features are
+  migrated.
 - The media menu opens the browser's device picker directly. Selected images and videos show
   square previews, other files show an extension tile, and each attachment can be removed before
   sending. Tap an image or video for a full-screen preview, or a text file to edit it before

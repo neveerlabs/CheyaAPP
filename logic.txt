@@ -1,0 +1,72 @@
+CHEYAVERSE MOBILE CHAT BACKEND
+Konsep arsitektur dan alur data
+
+1. Batas sistem
+- Chat berjalan langsung dari perangkat Android ke Google Gemini REST API.
+- Tidak ada backend server Cheya sendiri untuk chat; fungsi yang ada di sini adalah client-side app logic, SQLite lokal, dan komposisi request ke Gemini.
+- RAG, prompt pipeline server-side, dan media/file attachment non-voice-note belum diterapkan.
+- SQLite lokal menyimpan riwayat percakapan yang berhasil disimpan.
+- API key disimpan terpisah dalam secure storage Android; daftar key bisa lebih dari satu.
+- Pesan yang gagal, notifikasi, dan file audio sementara tidak dipersisten dan tidak dipulihkan saat restart.
+
+2. Model data dan skema SQLite
+Setiap record pesan memiliki:
+- `id`: UUID v4
+- `role`: `user` atau `model`
+- `type`: `text` atau `voice_note`
+- `content`: isi teks atau transkrip voice note
+- `timestamp`: format lokal yang dipakai UI untuk display
+- `created_at_utc`: waktu UTC integer untuk sorting dan konsistensi data
+
+Tabel `message` diurutkan dengan `created_at_utc ASC, id ASC`.
+Constraint tabel hanya menerima `user` dan `model`, serta `text` dan `voice_note`.
+
+Data profil disimpan terpisah di tabel `profile` SQLite. Nama profil yang disimpan dipakai saat request ke Gemini sebagai context user profile, bukan sebagai bagian dari history message.
+Preferensi komunikasi (`communicationStyle`), preferensi jawaban (`responsePreferences`), dan konteks personal (`personalContext`) disimpan di `SharedPreferences` / SQLite preference store. Hanya bagian yang relevan dengan pesan terbaru yang disertakan ke request; sisanya tidak dikirim panjang lebar.
+
+3. Timestamp: penyimpanan dan pengiriman ke Gemini
+- Timestamp tetap disimpan di database sebagai field `timestamp` dan `created_at_utc`.
+- Saat request ke Gemini dibangun, aplikasi menambahkan metadata internal berupa timestamp dan UTC dalam payload untuk konteks model. Metadata ini bukan bagian dari content yang tampil di UI.
+- Saat AI menampilkan atau menyimpan chat, `stripInternalMessageTimestamps()` membersihkan metadata internal dari isi text agar timestamp tidak muncul ke user kecuali user memang menanyakan kapan sebuah pesan dikirim.
+- Sistem instruction mencegah Gemini menampilkan timestamp secara otomatis. Jika pengguna menanyakan waktu, model boleh memakai timestamp sebagai konteks faktual.
+
+4. Pengiriman teks dan streaming balasan
+1. Saat user mengetik, pesan dibuat dengan `id` baru lalu langsung masuk ke UI sebagai bubble sementara.
+2. Aplikasi membaca daftar API key yang aktif dan memeriksa cache kegagalan key. Jika tidak ada key yang valid, request tidak dikirim.
+3. Setelah user message berhasil disimpan ke SQLite, aplikasi mengirim riwayat chat ke Gemini dengan `generateReply` atau `generateReplyStream`.
+4. Untuk stream, AI balasan mulai ditampilkan secara real-time dengan efek typing. Potongan text yang datang langsung di-render di UI sambil juga di-append ke cache SQLite dengan antrean penyimpanan berurutan.
+5. Setelah stream selesai, status exchange diperbarui dan user/AI message dibawa ke state final.
+
+5. Kegagalan dan retry
+- Jika baca API key gagal atau daftar key kosong, pesan tetap berada di memori aplikasi dan tidak dikirim ke Gemini.
+- Jika penyimpanan pesan user gagal sebelum dikirim, app tidak meneruskan request ke Gemini.
+- Jika request Gemini gagal, pesan user yang sudah tersimpan bisa dihapus dari SQLite. Balasan stream yang sudah mulai dibuat juga dibersihkan jika masih bersifat sementara.
+- Jika save exchange gagal, pesan tetap ada sebagai cached reply dan retry bisa dilakukan kembali tanpa menghasilkan request AI baru sampai exchange berhasil disimpan.
+- Setelah exchange final berhasil disimpan, notifikasi error untuk pesan itu dihapus.
+
+6. Rotasi key dan cache kegagalan
+- Aplikasi mendukung lebih dari satu API key. Key aktif dipilih secara berurutan dan berputar.
+- Jika key tertentu gagal, key berikutnya dicoba otomatis. Jika semua key gagal, request berakhir dengan error.
+- Cache kegagalan berada di `SharedPreferences` dan hanya menyimpan fingerprint SHA-256 dari key, bukan key mentah.
+- Fingerprint yang gagal otomatis di-skip di request berikutnya.
+- Cache gagal disinkronkan dengan daftar key aktif; key yang dihapus atau diganti akan dihapus dari cache relevan.
+
+7. Voice note
+1. Rekaman suara dibuat sebagai file audio sementara di cache perangkat.
+2. Audio tidak disimpan di SQLite. File audio dikirim langsung ke Gemini sebagai `inlineData` (mime: `audio/mp4` / `audio/mpeg` tergantung stream yang dipakai).
+3. Gemini diminta menghasilkan transkrip ucapan dan balasan AI dalam satu response.
+4. Setelah response valid, transkrip mengganti baris user yang sama (`type = voice_note`), lalu balasan AI disimpan sebagai pesan `model` dengan `type = text`.
+5. Jika request gagal, file audio dan row sementara tetap di cache aplikasi sampai proses selesai atau user retry, lalu akan dihapus bila gagal permanen.
+6. Setelah restart, file audio cache tidak dipulihkan. Hanya transkrip yang tersimpan di database yang menjadi konteks chat berikutnya.
+
+8. Hapus data, ekspor, impor, dan pratinjau
+- Export backup menghasilkan JSON UTF-8 berisi format, versi, waktu ekspor, dan semua record pesan.
+- Import backup memvalidasi format file, versi, role/type, dan unik ID sebelum menimpa database lokal.
+- Backup tidak menyertakan raw audio voice note; hanya transkrip, metadata, dan pesan text yang disimpan di SQLite.
+- Operasi delete all messages hanya membersihkan table pesan lokal. API key dan cache keystatus tidak ikut dihapus.
+
+9. Privasi dan pengiriman data
+- Chat history yang berhasil disimpan berada di database lokal perangkat.
+- Saat request ke Gemini dilakukan, perangkat mengirim riwayat percakapan yang relevan, metadata timestamp internal, dan konteks profil yang relevan. Untuk voice note, byte audio terbaru juga dikirim.
+- Notifikasi error, cache gagal, dan file audio sementara tidak dipersisten.
+- Backup JSON diekspor ke lokasi yang dipilih user dan dapat berisi riwayat percakapan pribadi; file backup ada di luar database lokal aplikasi.

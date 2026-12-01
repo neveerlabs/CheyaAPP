@@ -1,29 +1,10 @@
 import { createError, defineEventHandler, getHeader, readBody } from "nitro/h3";
+import { verifyAccessCode } from "../src/lib/access-code";
 import { getServerEnvironmentVariable } from "../src/lib/server-supabase";
 
-const WINDOW_MS = 15 * 60 * 1000;
-const MAX_ATTEMPTS = 5;
 const MAX_TURNSTILE_ATTEMPTS = 2;
-const attemptsByAddress = new Map<string, { count: number; resetAt: number }>();
-
-function isMatchingCode(candidate: string, expected: string): boolean {
-  if (candidate.length !== expected.length) return false;
-  let difference = 0;
-  for (let index = 0; index < expected.length; index += 1) {
-    difference |= candidate.charCodeAt(index) ^ expected.charCodeAt(index);
-  }
-  return difference === 0;
-}
 
 export default defineEventHandler(async (event) => {
-  const expectedCode = getServerEnvironmentVariable("APP_ACCESS_CODE");
-  if (!expectedCode || !/^\d{6}$/.test(expectedCode)) {
-    throw createError({
-      statusCode: 503,
-      statusMessage: "Sign-in access code is not configured correctly on the server.",
-    });
-  }
-
   const secret = getServerEnvironmentVariable("TURNSTILE_SECRET_KEY");
   if (!secret) {
     throw createError({
@@ -121,30 +102,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const address =
-    forwardedAddress?.split(",")[0].trim() ?? event.node?.req.socket.remoteAddress ?? "unknown";
-  const now = Date.now();
-  const attempt = attemptsByAddress.get(address);
-  if (attempt && attempt.resetAt <= now) attemptsByAddress.delete(address);
-  const currentAttempt = attemptsByAddress.get(address);
-  if (currentAttempt && currentAttempt.count >= MAX_ATTEMPTS) {
-    throw createError({
-      statusCode: 429,
-      statusMessage: "Too many incorrect access-code attempts. Try again in 15 minutes.",
-    });
-  }
-
-  if (!isMatchingCode(candidate, expectedCode)) {
-    const nextCount = (currentAttempt?.count ?? 0) + 1;
-    attemptsByAddress.set(address, {
-      count: nextCount,
-      resetAt: currentAttempt?.resetAt ?? now + WINDOW_MS,
-    });
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Incorrect access code.",
-    });
-  }
-
-  attemptsByAddress.delete(address);
+    forwardedAddress?.split(",")[0].trim() ??
+    event.node?.req.socket.remoteAddress ??
+    "unknown";
+  verifyAccessCode(candidate, address);
   return { verified: true };
 });

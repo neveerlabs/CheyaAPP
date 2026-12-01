@@ -12,6 +12,7 @@ import accountInboxClear from "../../api-handlers/account-inbox-clear.post";
 import bugReport from "../../api-handlers/bug-report.post";
 import accountWelcomeEmail from "../../api-handlers/account-welcome-email.post";
 import accessCode from "../../api-handlers/access-code.post";
+import accessCodeNative from "../../api-handlers/access-code-native.post";
 import adminAttachmentLink from "../../api-handlers/admin-attachment-link.post";
 import adminMessageApproval from "../../api-handlers/admin-message-approval.post";
 import adminRelayFeedback from "../../api-handlers/admin-relay-feedback.post";
@@ -39,6 +40,7 @@ const apiHandlers: Record<string, EventHandler> = {
   "POST /api/bug-report": bugReport,
   "POST /api/account-welcome-email": accountWelcomeEmail,
   "POST /api/access-code": accessCode,
+  "POST /api/access-code-native": accessCodeNative,
   "POST /api/admin-attachment-link": adminAttachmentLink,
   "POST /api/admin-message-approval": adminMessageApproval,
   "POST /api/admin-relay-feedback": adminRelayFeedback,

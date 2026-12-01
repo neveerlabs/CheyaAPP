@@ -89,7 +89,13 @@ export function AccountLogin({ client, error: initialError }: AccountLoginProps)
 
   useEffect(() => {
     captchaTokenRef.current = captchaToken;
-    if (!captchaToken || !isCodeVerified || !client || !googleClientId || isSigningIn) {
+    if (
+      !captchaToken ||
+      !isCodeVerified ||
+      !client ||
+      !googleClientId ||
+      isSigningIn
+    ) {
       googleButtonRef.current?.replaceChildren();
       return;
     }
